@@ -69,6 +69,8 @@ export interface InteractiveButtonOptions {
     /** Reply-quote an existing message, same as sock.sendMessage's `{ quoted }` option */
     quoted?: WAMessage;
 }
+export declare const buildNativeFlowButton: (btn: ToshiroButton) => proto.Message.InteractiveMessage.NativeFlowMessage.INativeFlowButton;
+export declare const buildInteractiveAdditionalNodes: (jid: string) => any[];
 /**
  * Builds a raw WAMessageContent (`proto.IMessage`) containing an
  * `interactiveMessage` with a `nativeFlowMessage` of buttons. You can pass
@@ -92,8 +94,9 @@ export declare const sendInteractiveButtons: (sock: {
 }, jid: string, opts: InteractiveButtonOptions) => Promise<WAMessage>;
 /**
  * Mutates a socket instance in place, adding `sendInteractiveButtons`,
- * `sendReplyButtons`, `sendListMessage` and `sendUrlButton` convenience
- * methods. Call this right after `makeWASocket(...)`.
+ * `sendReplyButtons`, `sendListMessage`, `sendUrlButton` and
+ * `sendCopyButton` convenience methods. Call this right after
+ * `makeWASocket(...)`.
  */
 export declare const attachButtonSupport: <T extends Record<string, any>>(sock: T) => T & {
     sendInteractiveButtons: (jid: string, opts: InteractiveButtonOptions) => Promise<WAMessage>;
@@ -102,5 +105,7 @@ export declare const attachButtonSupport: <T extends Record<string, any>>(sock: 
         text: string;
     }[], opts?: Partial<InteractiveButtonOptions>) => Promise<WAMessage>;
     sendListMessage: (jid: string, text: string, buttonText: string, sections: ListSection[], opts?: Partial<InteractiveButtonOptions>) => Promise<WAMessage>;
+    sendUrlButton: (jid: string, text: string, url: string, buttonText?: string, opts?: Partial<InteractiveButtonOptions>) => Promise<WAMessage>;
+    sendCopyButton: (jid: string, text: string, copyCode: string, buttonText?: string, opts?: Partial<InteractiveButtonOptions>) => Promise<WAMessage>;
 };
 //# sourceMappingURL=buttons.d.ts.map

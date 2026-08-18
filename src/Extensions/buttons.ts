@@ -87,7 +87,7 @@ export interface InteractiveButtonOptions {
 // build the `header` field manually on the object returned by
 // `buildInteractiveButtonsContent` before sending it.
 
-const buildNativeFlowButton = (btn: ToshiroButton): proto.Message.InteractiveMessage.NativeFlowMessage.INativeFlowButton => {
+export const buildNativeFlowButton = (btn: ToshiroButton): proto.Message.InteractiveMessage.NativeFlowMessage.INativeFlowButton => {
 	switch (btn.type) {
 		case 'reply':
 			return {
@@ -129,31 +129,77 @@ const buildNativeFlowButton = (btn: ToshiroButton): proto.Message.InteractiveMes
 }
 
 /**
+ * WhatsApp's Multi-Device protocol requires specific binary XML nodes
+ * (biz / interactive / native_flow, plus a bot node for 1:1 chats)
+ * alongside the protobuf message for interactive/nativeFlow messages
+ * (buttons, lists, carousels) to actually render on the client. Without
+ * these, relayMessage() succeeds silently but the recipient's WhatsApp
+ * app drops the message entirely.
+ */
+const buildInteractiveAdditionalNodes = (jid: string) => {
+	const isGroupChat = jid.endsWith('@g.us')
+	const additionalNodes: any[] = [
+		{
+			tag: 'biz',
+			attrs: {},
+			content: [
+				{
+					tag: 'interactive',
+					attrs: { type: 'native_flow', v: '1' },
+					content: [
+						{
+							tag: 'native_flow',
+							attrs: { v: '9', name: 'mixed' }
+						}
+					]
+				}
+			]
+		}
+	]
+	if (!isGroupChat) {
+		additionalNodes.push({ tag: 'bot', attrs: { biz_bot: '1' } })
+	}
+	return additionalNodes
+}
+
+/**
  * Builds a raw WAMessageContent (`proto.IMessage`) containing an
  * `interactiveMessage` with a `nativeFlowMessage` of buttons. You can pass
  * this straight into `generateWAMessageFromContent` / `relayMessage`, or
  * just use `sendInteractiveButtons` below which does that for you.
+ *
+ * Wrapped in `viewOnceMessage` — this is what makes WhatsApp actually
+ * render `interactiveMessage` reliably across current app builds (a bare
+ * top-level `interactiveMessage` is silently dropped by many clients).
  */
 export const buildInteractiveButtonsContent = (opts: InteractiveButtonOptions): WAMessageContent => {
 	const nativeFlowButtons = opts.buttons.map(buildNativeFlowButton)
 
 	const content: WAMessageContent = {
-		interactiveMessage: {
-			body: opts.text ? { text: opts.text } : undefined,
-			footer: opts.footer ? { text: opts.footer } : undefined,
-			header:
-				opts.title || opts.subtitle
-					? {
-							title: opts.title,
-							subtitle: opts.subtitle,
-							hasMediaAttachment: false
-						}
-					: undefined,
-			nativeFlowMessage: {
-				buttons: nativeFlowButtons,
-				messageVersion: 1
-			},
-			contextInfo: opts.contextInfo
+		viewOnceMessage: {
+			message: {
+				messageContextInfo: {
+					deviceListMetadataVersion: 2,
+					deviceListMetadata: {}
+				},
+				interactiveMessage: {
+					body: opts.text ? { text: opts.text } : undefined,
+					footer: opts.footer ? { text: opts.footer } : undefined,
+					header:
+						opts.title || opts.subtitle
+							? {
+									title: opts.title,
+									subtitle: opts.subtitle,
+									hasMediaAttachment: false
+								}
+							: undefined,
+					nativeFlowMessage: {
+						buttons: nativeFlowButtons,
+						messageVersion: 1
+					},
+					contextInfo: opts.contextInfo
+				}
+			}
 		}
 	}
 
@@ -181,7 +227,10 @@ export const sendInteractiveButtons = async (
 		quoted: opts.quoted
 	})
 
-	await sock.relayMessage(jid, fullMsg.message!, { messageId: fullMsg.key.id! })
+	await sock.relayMessage(jid, fullMsg.message!, {
+		messageId: fullMsg.key.id!,
+		additionalNodes: buildInteractiveAdditionalNodes(jid)
+	})
 	sock.ev.emit('messages.upsert', { messages: [fullMsg], type: 'append' })
 
 	return fullMsg
@@ -189,8 +238,9 @@ export const sendInteractiveButtons = async (
 
 /**
  * Mutates a socket instance in place, adding `sendInteractiveButtons`,
- * `sendReplyButtons`, `sendListMessage` and `sendUrlButton` convenience
- * methods. Call this right after `makeWASocket(...)`.
+ * `sendReplyButtons`, `sendListMessage`, `sendUrlButton` and
+ * `sendCopyButton` convenience methods. Call this right after
+ * `makeWASocket(...)`.
  */
 export const attachButtonSupport = <T extends Record<string, any>>(sock: T) => {
 	const extended = sock as T & {
@@ -206,6 +256,20 @@ export const attachButtonSupport = <T extends Record<string, any>>(sock: T) => {
 			text: string,
 			buttonText: string,
 			sections: ListSection[],
+			opts?: Partial<InteractiveButtonOptions>
+		) => Promise<WAMessage>
+		sendUrlButton: (
+			jid: string,
+			text: string,
+			url: string,
+			buttonText?: string,
+			opts?: Partial<InteractiveButtonOptions>
+		) => Promise<WAMessage>
+		sendCopyButton: (
+			jid: string,
+			text: string,
+			copyCode: string,
+			buttonText?: string,
 			opts?: Partial<InteractiveButtonOptions>
 		) => Promise<WAMessage>
 	}
@@ -226,5 +290,20 @@ export const attachButtonSupport = <T extends Record<string, any>>(sock: T) => {
 			...opts
 		})
 
+	extended.sendUrlButton = (jid, text, url, buttonText = 'Open', opts = {}) =>
+		sendInteractiveButtons(extended as any, jid, {
+			text,
+			buttons: [{ type: 'url', text: buttonText, url }],
+			...opts
+		})
+
+	extended.sendCopyButton = (jid, text, copyCode, buttonText = 'Copy', opts = {}) =>
+		sendInteractiveButtons(extended as any, jid, {
+			text,
+			buttons: [{ type: 'copy', text: buttonText, copyCode }],
+			...opts
+		})
+
 	return extended
 }
+
