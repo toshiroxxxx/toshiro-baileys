@@ -10,7 +10,6 @@
 
 export * from './buttons'
 export * from './carousel'
-export * from './aiRich'
 export * from './unifiedLink'
 export * from './reconnect'
 export * from './antiBan'
