@@ -136,7 +136,7 @@ export const buildNativeFlowButton = (btn: ToshiroButton): proto.Message.Interac
  * these, relayMessage() succeeds silently but the recipient's WhatsApp
  * app drops the message entirely.
  */
-const buildInteractiveAdditionalNodes = (jid: string) => {
+export const buildInteractiveAdditionalNodes = (jid: string) => {
 	const isGroupChat = jid.endsWith('@g.us')
 	const additionalNodes: any[] = [
 		{
@@ -306,4 +306,3 @@ export const attachButtonSupport = <T extends Record<string, any>>(sock: T) => {
 
 	return extended
 }
-
